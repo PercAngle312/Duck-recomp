@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "download": "https://github.com/PercAngle312/Duck-recomp/raw/refs/heads/main/Duck-Dodgers-PC.zip",
+  "platform": "Windows",
+  "architecture": "x86_64",
+  "graphics": "Vulkan",
+  "rom": {
+    "region": "USA",
+    "sha1": "2c840e2991d6a2af63c4efe830240fc49d93fc9a",
+    "size": 16777216,
+    "extension": ".z64",
+    "byteOrder": "big-endian",
+    "sha256": "2bbfe0cfc6aff7b623ae53673b8f91e9008cc5749fe07920712e0d0f9abe3fc5"
+  },
+  "firmware": [],
+  "install": "Extract the entire ZIP to a writable directory.",
+  "workingDirectory": ".",
+  "launch": {
+    "executable": "DuckDodgers.exe",
+    "arguments": [
+      "{rom}"
+    ],
+    "placeholders": {
+      "rom": "Absolute path to the supplied .z64 file as a single argument"
+    }
+  },
+  "interactive": {
+    "executable": "DuckLauncher.exe",
+    "romDirectory": "roms"
+  },
+  "data": {
+    "directory": "userdata",
+    "overrideEnvironmentVariable": "DUCK_USER_DATA",
+    "saves": "userdata/saves",
+    "graphics": "userdata/graphics.json",
+    "launcherPreferences": "launcher.json"
+  },
+  "autoUpdate": false
+}

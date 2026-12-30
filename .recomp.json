@@ -1,0 +1,37 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Duck Dodgers Starring Daffy Duck",
+  "system": "N64",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "sha1": "2c840e2991d6a2af63c4efe830240fc49d93fc9a",
+    "size": 16777216
+  },
+  "project": "Duck Dodgers Recompiled",
+  "status": "released",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "N64Recomp",
+  "approach": "Static recompilation with RT64 and Vulkan",
+  "maintainers": [
+    {
+      "name": "PercAngle312",
+      "link": "https://github.com/PercAngle312"
+    }
+  ],
+  "links": [
+    {
+      "label": "Windows x64 download",
+      "url": "https://github.com/PercAngle312/Duck-recomp/raw/refs/heads/main/Duck-Dodgers-PC.zip"
+    }
+  ],
+  "launchers": [
+    {
+      "path": "launcher/setup.json",
+      "in": "repo"
+    }
+  ],
+  "notes": "Supply your own USA multilingual big-endian .z64. Extract the ZIP and open DuckLauncher.exe. Full campaign verification is pending."
+}
