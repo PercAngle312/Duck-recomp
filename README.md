@@ -2,11 +2,22 @@
 
 [Development roadmap](ROADMAP.md) · [Windows CI](https://github.com/PercAngle312/Duck-recomp/actions) · [Portable ROM setup](docs/ROM-SETUP.md)
 
-## Goal: one download, supply your ROM, play
+## Windows x64 build
 
-The intended **final Windows release** is a single ZIP with `DuckDodgers.exe`, the graphics/input runtime, redistribution-safe DLLs and necessary support data. Extract the ZIP, place your legally owned Duck Dodgers USA 16 MiB big-endian `.z64` file under `roms/`, and double-click `DuckDodgers.exe`. No developer toolchain, standalone emulator, Python install, or additional DLL download should be needed.
+[Download Duck-Dodgers-PC.zip](https://github.com/PercAngle312/Duck-recomp/raw/refs/heads/main/Duck-Dodgers-PC.zip)
 
-**This is not playable yet.** The full game runtime, ROM-to-game-data handoff, RT64 Direct3D 12 binding, complete generated game source, and real `DuckDodgers.exe` are still missing from the public repository. Do not download the current test artifacts expecting a game.
+Extract the entire ZIP to a writable folder and run **DuckLauncher.exe**.
+In Settings, select your own USA multilingual 16 MiB big-endian .z64 game file and press Play.
+Keep DuckDodgers.exe and the DLLs together. See PLAY.txt for controls and requirements.
+
+The Mods tab includes screen-space ray-traced contact shadows, on-demand virtual 4K texture upscaling and RT64 replacement pack support. The guide starts hidden. Press F6 to show it.
+The ZIP includes the compiled Windows runtime. The ROM, user settings, saves and translated game source are excluded.
+
+SHA-256 `47c550d8af076dbc896b7d928b06824b0823e0f32c476ea85451ba67d6d5b7a4`
+
+## Public source checkpoint
+
+The source tree below predates this binary and cannot rebuild the full game on its own.
 
 ## Verified on Windows Server 2022
 
