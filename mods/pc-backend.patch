@@ -1,0 +1,68 @@
+diff --git a/runtime/pc_backend.cpp b/runtime/pc_backend.cpp
+--- a/runtime/pc_backend.cpp
++++ b/runtime/pc_backend.cpp
+@@ -13,6 +13,42 @@
+ #include "pc_backend.h"
+ #include "duck_audio.h"
+ #include "hle/rt64_application.h"
++#include "render/rt64_texture_cache.h"
++#include "platform_paths.h"
++#include <filesystem>
++#include <sstream>
++
++// The launcher only passes names. Resolve all packs beside this executable
++// and never load native code or modify the ROM.
++static void load_texture_packs(RT64::Application &app) {
++#ifdef _WIN32
++    auto names = _wgetenv(L"DUCK_PACKS");
++    if (!names || !*names || !app.textureCache) return;
++    std::error_code ec;
++    auto root = duck::platform::executable_directory(ec) / L"Mods";
++    if(ec) return;
++    std::wistringstream stream(names);
++    std::wstring name;
++    std::vector<RT64::ReplacementDirectory> packs;
++    while (std::getline(stream, name, L'|') && packs.size() < 64) {
++        if (name.empty() || name==L"." || name==L".." || name.find_first_of(L"/\\:")!=std::wstring::npos) continue;
++        auto p = root / name;
++        if (std::filesystem::is_symlink(p,ec)) continue;
++        if (std::filesystem::is_directory(p,ec) && std::filesystem::is_regular_file(p/L"rt64.json",ec)) packs.emplace_back(p);
++        else if (std::filesystem::is_regular_file(p,ec) && (_wcsicmp(p.extension().c_str(),L".rtz")==0 || _wcsicmp(p.extension().c_str(),L".zip")==0)) packs.emplace_back(p);
++    }
++    if (!packs.empty()) {
++        try {
++            bool ok=app.textureCache->loadReplacementDirectories(packs);
++            fprintf(stderr,"[mods] RT64 texture pack mounts: %zu, result=%s\n",packs.size(),ok?"ok":"failed");
++            if(!ok) app.textureCache->clearReplacementDirectories();
++        } catch(const std::exception& e) {
++            fprintf(stderr,"[mods] Could not mount texture packs: %s\n",e.what());
++            app.textureCache->clearReplacementDirectories();
++        }
++    }
++#endif
++}
+ #include "hle/rt64_rsp.h"
+ #ifdef DUCK_GRAPHICS_SETTINGS
+ #include "graphics_settings.h"
+@@ -32,7 +68,12 @@
+ static float controller_axis(SDL_GameControllerAxis axis) {
+     const int raw=SDL_GameControllerGetAxis(controller,axis);
+     const float value=raw<0?float(raw)/32768.f:float(raw)/32767.f;
+-    constexpr float deadzone=0.15f;
++    static const auto readZone=[](const char *key) {
++        const char* raw=std::getenv(key);
++        return (raw ? std::clamp(std::atoi(raw),0,50) : 15) * 0.01f;
++    };
++    static const float left=readZone("DUCK_LEFT_ZONE"), right=readZone("DUCK_RIGHT_ZONE");
++    const float deadzone=(axis==SDL_CONTROLLER_AXIS_RIGHTX || axis==SDL_CONTROLLER_AXIS_RIGHTY) ? right : left;
+     const float magnitude=std::abs(value);
+     return magnitude<=deadzone?0.f:(value<0?-1.f:1.f)*(magnitude-deadzone)/(1.f-deadzone);
+ }
+@@ -86,6 +127,7 @@
+         fprintf(stderr,"[graphics] RT64 setup result %d\n",int(result));
+ #ifdef DUCK_GRAPHICS_SETTINGS
+         if(valid()) {
++            load_texture_packs(*app);
+             supported_samples=app->device->getSampleCountsSupported(RT64::RenderTarget::colorBufferFormat(app->shaderLibrary->usesHDR)) & app->device->getSampleCountsSupported(RT64::RenderTarget::depthBufferFormat());
+             duck_graphics::set_capabilities(supported_samples,app->userConfig.msaaSampleCount());
+             app->swapChain->setVsyncEnabled(selected.vsync);

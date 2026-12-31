@@ -1,0 +1,333 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -59,7 +59,7 @@
+     endif()
+ else()
+     if (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+-        set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
++        set (DXC "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc.exe")
+     else()
+         set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/arm64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/arm64/dxc-linux")
+     endif()
+@@ -470,10 +470,10 @@
+         "${PROJECT_SOURCE_DIR}/src/contrib/imgui/backends/imgui_impl_win32.cpp"
+     )
+     target_link_libraries(rt64
+-        delayimp.lib
+-        D3D12
+-        DXGI
+-        Shcore.lib
++        delayimp
++        d3d12
++        dxgi
++        shcore
+         ${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64/dxcompiler.lib)
+ 
+     target_include_directories(rt64 PRIVATE ${zstd_SOURCE_DIR}/lib)
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1,3 +1,4 @@
++// Windows MinGW build: use call-local scratch storage to avoid TLS destructor failures on worker exit.
+ //
+ // RT64
+ //
+@@ -15,6 +16,12 @@
+ 
+ #include "rt64_descriptor_sets.h"
+ #include "rt64_render_worker.h"
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
+ 
+ // TODO: Move to shared.
+ 
+@@ -148,6 +155,8 @@
+         frameParams.frameCount = 0;
+         frameParams.viewUbershaders = false;
+         frameParams.ditherNoiseStrength = 1.0f;
++        frameParams.duckUpscale = std::getenv("DUCK_TEXTURE_4K") ? 1U : 0U;
++        if (frameParams.duckUpscale) fprintf(stderr,"[mods] Virtual 4K texture reconstruction enabled\n");
+ 
+         shaderUploader = std::make_unique<BufferUploader>(worker->device);
+         descCommonSet = std::make_unique<FramebufferRendererDescriptorCommonSet>(shaderLibrary->samplerLibrary, worker->device->getCapabilities().raytracing, worker->device);
+@@ -172,6 +181,20 @@
+         hitGroupVector.clear();
+         renderIndicesVector.clear();
+         rspSmoothNormalVector.clear();
++        // Compare original sampling with the 4K texture filter.
++        static const bool upscale = std::getenv("DUCK_TEXTURE_4K") != nullptr;
++#ifdef _WIN32
++        if (upscale) {
++            DWORD pid=0;
++            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
++            bool original = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F8) & 0x8000);
++            if (original != duckOriginal) {
++                duckOriginal=original;
++                fprintf(stderr,"[mods] F8 comparison: %s\n", original ? "original" : "effects restored");
++            }
++        }
++#endif
++        frameParams.duckUpscale = upscale && !duckOriginal ? 1U : 0U;
+         frameParams.viewUbershaders = ubershadersVisible;
+         frameParams.ditherNoiseStrength = ditherNoiseStrength;
+         framebufferCount = 0;
+@@ -1080,8 +1103,8 @@
+         Upscaler *upscaler = rtResources->getUpscaler(rtResources->upscalerMode);
+         const bool upscalerActive = rtResources->upscaleActive && (upscaler != nullptr);
+         if (upscalerActive) {
+-            thread_local std::vector<RenderTextureBarrier> beforeBarriers;
+-            thread_local std::vector<RenderTextureBarrier> afterBarriers;
++            std::vector<RenderTextureBarrier> beforeBarriers;
++            std::vector<RenderTextureBarrier> afterBarriers;
+             beforeBarriers.clear();
+             afterBarriers.clear();
+ 
+@@ -1230,7 +1253,7 @@
+ 
+     void FramebufferRenderer::recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex) {
+         // Submit all transition barriers first.
+-        thread_local std::vector<RenderTextureBarrier> startBarriers;
++        std::vector<RenderTextureBarrier> startBarriers;
+         startBarriers.clear();
+ 
+         const Framebuffer &framebuffer = framebufferVector[framebufferIndex];
+@@ -1256,7 +1279,7 @@
+                 const auto &rtScene = targetDrawCall.rtScenes[pair.first];
+ 
+                 // Draw all the interleaved rasterized buffers that will be used in the render target.
+-                thread_local std::vector<RenderTextureBarrier> interleavedBarriers;
++                std::vector<RenderTextureBarrier> interleavedBarriers;
+                 interleavedBarriers.clear();
+                 for (uint32_t i = 0; i < interleavedRastersCount; i++) {
+                     bool interleavedDepthState = false;
+@@ -1435,6 +1458,14 @@
+         const float scissorRatio = static_cast<float>(fbPair.scissorRect.width(false, true)) / static_cast<float>(fbPair.scissorRect.height(false, true));
+         const bool adjustRatio = (abs((scissorRatio / p.aspectRatioSource) - 1.0f) < SimilarityPercentage);
+         const float aspectRatioScale = adjustRatio ? (p.aspectRatioTarget / p.aspectRatioSource) : 1.0f;
++        // Duck Dodgers draws a 24 x 18 overscan matte around 272 x 204 gameplay.
++        // Move its two vertical strips with the outer edges of the expanded VI.
++        auto duckSideMatte = [&](const FixedRect &r) {
++            if (p.fbWidth != 320 || aspectRatioScale <= 1.001f || r.isNull()) return false;
++            const int l=r.left(true), right=r.right(true);
++            return r.top(true)<=19 && r.bottom(true)>=220 &&
++                ((l<=1 && right>=23 && right<=25) || (right>=319 && l>=295 && l<=297));
++        };
+         InstanceDrawCall instanceDrawCall;
+         interop::RenderIndices renderIndices;
+         uint32_t globalCallIndex = 0;
+@@ -1490,7 +1521,10 @@
+                 FixedRect intersectionRect = proj.scissorRect.intersection(viewport.rect(viewportClipRatios));
+                 bool coversWholeWidth = !intersectionRect.isEmpty() && (intersectionRect.ulx <= fbPair.scissorRect.ulx) && (intersectionRect.lrx >= fbPair.scissorRect.lrx);
+                 bool horizontalRatio = !intersectionRect.isEmpty() && (intersectionRect.width(true, true) > intersectionRect.height(true, true));
+-                bool useWideViewport = (viewportOrigin == G_EX_ORIGIN_NONE) && coversWholeWidth && horizontalRatio;
++                const bool duckPlayfield = p.fbWidth==320 && aspectRatioScale>1.001f &&
++                    intersectionRect.left(true)<=24 && intersectionRect.right(true)>=296 &&
++                    intersectionRect.top(true)<=18 && intersectionRect.bottom(true)>=221;
++                bool useWideViewport = (viewportOrigin == G_EX_ORIGIN_NONE) && (coversWholeWidth || duckPlayfield) && horizontalRatio;
+                 if (useWideViewport) {
+                     projInvRatioScale = 1.0f;
+                 }
+@@ -1539,7 +1573,7 @@
+                     int32_t horizontalMisalignment = 0;
+ 
+                     // A rect that spans the whole width of the scissor.
+-                    if ((call.callDesc.rect.ulx <= fbPair.scissorRect.ulx) && (call.callDesc.rect.lrx >= fbPair.scissorRect.lrx)) {
++                    if (duckSideMatte(call.callDesc.rect) || ((call.callDesc.rect.ulx <= fbPair.scissorRect.ulx) && (call.callDesc.rect.lrx >= fbPair.scissorRect.lrx))) {
+                         invRatioScale = 1.0f;
+                     }
+                     // A regular rectangle that should correct its misalignment.
+@@ -1645,7 +1679,7 @@
+                             // The call's scissor spans the whole width of the framebuffer pair scissor. The rect must not be using extended origins.
+                             const bool regularOrigins = (call.callDesc.rectLeftOrigin == G_EX_ORIGIN_NONE) && (call.callDesc.rectRightOrigin == G_EX_ORIGIN_NONE);
+                             const bool coversScissorWidth = regularOrigins && (call.callDesc.rect.ulx <= fbPair.scissorRect.ulx) && (call.callDesc.rect.lrx >= fbPair.scissorRect.lrx);
+-                            if ((tileCopiesUsed || coversScissorWidth || call.callDesc.rectAspect == G_EX_ASPECT_STRETCH) && (call.callDesc.rectAspect != G_EX_ASPECT_ADJUST)) {
++                            if ((duckSideMatte(call.callDesc.rect) || tileCopiesUsed || coversScissorWidth || call.callDesc.rectAspect == G_EX_ASPECT_STRETCH) && (call.callDesc.rectAspect != G_EX_ASPECT_ADJUST)) {
+                                 invRatioScale = 1.0f;
+                             }
+                             else {
+diff --git a/src/render/rt64_framebuffer_renderer.h b/src/render/rt64_framebuffer_renderer.h
+--- a/src/render/rt64_framebuffer_renderer.h
++++ b/src/render/rt64_framebuffer_renderer.h
+@@ -84,6 +84,7 @@
+         uint32_t interleavedRastersCount = 0;
+         BufferPair frameParamsBuffer;
+         RenderPipelineLayout *rendererPipelineLayout = nullptr;
++        bool duckOriginal = false;
+         RenderPipeline *postBlendDitherNoiseAddPipeline = nullptr;
+         RenderPipeline *postBlendDitherNoiseSubPipeline = nullptr;
+         RenderPipeline *postBlendDitherNoiseSubNegativePipeline = nullptr;
+diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
+--- a/src/render/rt64_raster_shader.cpp
++++ b/src/render/rt64_raster_shader.cpp
+@@ -1,3 +1,4 @@
++// Windows MinGW build: use call-local scratch storage to avoid TLS destructor failures on worker exit.
+ //
+ // RT64
+ //
+@@ -6,6 +7,7 @@
+ 
+ #include "xxHash/xxh3.h"
+ 
++#include <cstdlib>
+ #include "shaders/RenderParams.hlsli.rw.h"
+ #include "shaders/RasterPSDynamic.hlsl.spirv.h"
+ #include "shaders/RasterPSDynamicMS.hlsl.spirv.h"
+@@ -112,10 +114,10 @@
+                 PS = useMSAA ? &optimizerCacheSPIRV->rasterPSFlatMS : &optimizerCacheSPIRV->rasterPSFlat;
+             }
+ 
+-            thread_local std::vector<respv::SpecConstant> specConstants;
+-            thread_local bool specConstantsSetup = false;
+-            thread_local std::vector<uint8_t> optimizedVS;
+-            thread_local std::vector<uint8_t> optimizedPS;
++            std::vector<respv::SpecConstant> specConstants;
++            bool specConstantsSetup = false;
++            std::vector<uint8_t> optimizedVS;
++            std::vector<uint8_t> optimizedPS;
+             if (!specConstantsSetup) {
+                 for (uint32_t i = 0; i < 5; i++) {
+                     specConstants.push_back(respv::SpecConstant(i, { 0 }));
+@@ -552,6 +554,7 @@
+ 
+         postBlendDesc.pixelShader = postBlendSubNegativePixelShader.get();
+         postBlendDitherNoiseSubNegativePipeline = device->createGraphicsPipeline(postBlendDesc);
++
+     }
+ 
+     RasterShaderUber::~RasterShaderUber() {
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -142,7 +142,7 @@
+         }
+         
+         const GPUTile gpuTile = GPUTiles[globalTileIndex];
+-        const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
++        const float2 textureUV = (FrParams.duckUpscale != 0 || gpuTileFlagHighRes(gpuTile.flags)) ? vertexUV : lowResUV;
+         texVal0 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, false);
+     }
+     
+@@ -157,7 +157,7 @@
+         }
+         
+         const GPUTile gpuTile = GPUTiles[globalTileIndex];
+-        const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
++        const float2 textureUV = (FrParams.duckUpscale != 0 || gpuTileFlagHighRes(gpuTile.flags)) ? vertexUV : lowResUV;
+         const uint nativeSampler = renderFlagNativeSampler1(rp.flags);
+         texVal1 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, oneCycleHardwareBug);
+     }
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -32,7 +32,22 @@
+     return SampleInput(uvTexspace / gConstants.textureResolution);
+ }
+ 
++// Check for the inset border at both sides, top and bottom. Test another pair
++// inside the former 4:3 edges so a black background alone doesn't trigger zoom.
++float3 borderPixel(float x, float y) {
++    return gInput.SampleLevel(gSampler,float2(x,y)*gConstants.videoResolution/gConstants.textureResolution,0).rgb;
++}
+ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    if (gConstants.videoResolution.x > 1.4 * gConstants.videoResolution.y) {
++        float3 edge = borderPixel(.04,.40) + borderPixel(.96,.60)
++                    + borderPixel(.34,.04) + borderPixel(.66,.96);
++        if (max(edge.x,max(edge.y,edge.z)) < .015) {
++            float3 inner = borderPixel(.10,.40)+borderPixel(.90,.60)
++                         + borderPixel(.34,.10)+borderPixel(.66,.90);
++            if (max(inner.x,max(inner.y,inner.z)) > .02)
++                uv = 0.5 + (uv - 0.5) * 0.84;
++        }
++    }
+ #ifdef PIXEL_ANTIALIASING
+     return PixelAntialiasing(uv);
+ #else
+diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+--- a/src/shaders/TextureSampler.hlsli
++++ b/src/shaders/TextureSampler.hlsli
+@@ -145,8 +145,18 @@
+     uvCoord /= mipScale;
+     tcScale /= mipScale;
+     
++    // Reconstruct a virtual 4096-long-edge texture on demand. The original
++    // addressing and TLUT stay in the fetch path, including uncached TMEM.
++    // External replacements and transient framebuffer copies have their own scale.
++    bool reconstruct = FrParams.duckUpscale != 0 && !gpuTileFlagHighRes(gpuTile.flags);
++    if (reconstruct) {
++        float2 dim = max(gpuTile.textureDimensions.xy, 1.0);
++        float2 factor = max(round(dim * (4096.0 / max(dim.x, dim.y))),dim) / dim;
++        if (!filterBilerp && !linearFiltering) uvCoord -= 0.5;
++        uvCoord = (floor((uvCoord + 0.5) * factor) + 0.5) / factor - 0.5;
++    }
+     int2 texelBaseInt = floor(uvCoord);
+-    bool filtering = or(filterBilerp, linearFiltering);
++    bool filtering = or(filterBilerp, linearFiltering) || reconstruct;
+     float4 samples[4];
+     const uint nativeSampler = rdpTile.nativeSampler;
+     bool gpuTileUsesTMEM = canDecodeTMEM && gpuTileFlagRawTMEM(gpuTile.flags);
+@@ -192,6 +202,31 @@
+         float4 sample01 = samples[1];
+         float4 sample10 = samples[2];
+         float4 sample11 = samples[3];
++        if (reconstruct) {
++            // Interpolate along the lower-contrast diagonal to retain ink
++            // outlines. Soft transitions avoid choosing an arbitrary diagonal
++            // on gradients. Premultiply RGB so transparent edges don't bleed.
++            float4 a=float4(sample00.rgb*sample00.a,sample00.a);
++            float4 b=float4(sample10.rgb*sample10.a,sample10.a);
++            float4 c=float4(sample01.rgb*sample01.a,sample01.a);
++            float4 d=float4(sample11.rgb*sample11.a,sample11.a);
++            float ad=dot(abs(a-d),float4(.25,.48,.27,.7));
++            float bc=dot(abs(b-c),float4(.25,.48,.27,.7));
++            float edge = saturate(max(ad,bc)*1.8);
++            float2 f=lerp(fracPart, smoothstep(0.13,0.87,fracPart),0.55+0.38*edge);
++            float4 base=lerp(lerp(a,b,f.x), lerp(c,d,f.x), f.y);
++            float4 diagAD = a + (b-a)*f.x + (c-a)*f.y + (a+d-b-c)*min(f.x,f.y);
++            float4 diagBC = a + (b-a)*f.x + (c-a)*f.y + (a+d-b-c)*max(0.0,f.x+f.y-1.0);
++            float4 v=lerp(base,ad < bc ? diagAD : diagBC, 0.88*smoothstep(0.09,0.58,abs(ad-bc)));
++            // Some combiner modes use RGB independently of the alpha channel.
++            float3 independent=lerp(lerp(sample00.rgb,sample10.rgb,f.x),lerp(sample01.rgb,sample11.rgb,f.x),f.y);
++            float3 rgb=v.a>0.003 ? v.rgb/max(v.a,0.003) : independent;
++            // Restore local contrast only on opaque artwork to avoid alpha fringes.
++            float opacity=min(min(a.a,b.a),min(c.a,d.a));
++            float3 mean=(sample00.rgb+sample01.rgb+sample10.rgb+sample11.rgb)*0.25;
++            float3 detail=clamp((rgb-mean)*0.55,-0.085,0.085);
++            return float4(saturate(rgb+detail*smoothstep(0.7,1.0,opacity)),v.a);
++        }
+         if (linearFiltering) {
+             return lerp(lerp(sample00, sample10, fracPart.x), lerp(sample01, sample11, fracPart.x), fracPart.y);
+         }
+@@ -223,7 +258,7 @@
+     float2 uvCoord = inputUV * perspCorrectionMod * float2(rdpTile.shifts, rdpTile.shiftt);
+ 
+ #if SIMULATE_LOW_PRECISION
+-    if (!gpuTileFlagHighRes(gpuTile.flags)) {
++    if (!gpuTileFlagHighRes(gpuTile.flags) && FrParams.duckUpscale == 0) {
+         // Simulates the lower precision of the hardware's coordinate interpolation.
+         // This is not simulated if a texture replacement is being used.
+         uvCoord = round(uvCoord * LowPrecision) / LowPrecision;
+@@ -271,7 +306,7 @@
+     float mip;
+ 
+     // Determine the RDP sample count and mip levels.
+-    if (flagHasMipmaps) {
++    if (flagHasMipmaps && (FrParams.duckUpscale == 0 || gpuTileFlagHighRes(gpuTile.flags))) {
+         // Retrieve the dimensions of the texture for either type of sampler.
+         Texture2D texture = gTextures[NonUniformResourceIndex(gpuTile.textureIndex)];
+         if (nativeSampler == NATIVE_SAMPLER_NONE) {
+diff --git a/src/shared/rt64_frame_params.h b/src/shared/rt64_frame_params.h
+--- a/src/shared/rt64_frame_params.h
++++ b/src/shared/rt64_frame_params.h
+@@ -13,6 +13,7 @@
+         uint frameCount;
+         uint viewUbershaders;
+         float ditherNoiseStrength;
++        uint duckUpscale;
+     };
+ #ifdef HLSL_CPU
+ };

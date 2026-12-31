@@ -1,0 +1,11 @@
+/launcher.json*
+/game.log*
+/userdata/
+/roms/
+/Mods/
+/cover.*
+/Cover.*
+/DuckDodgers.exe
+*.z64
+*.n64
+*.v64

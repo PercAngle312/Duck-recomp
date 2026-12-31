@@ -24,6 +24,8 @@
 
 ## Quick start
 
+The Windows ZIP above includes the launcher redraw fix, background ROM checks and widescreen border adjustments. Ray tracing has been removed. The older v0.1.0 release remains available separately.
+
 Bring your own **USA multilingual** cartridge dump in big-endian `.z64` format (16 MiB). The download includes the launcher, game executable and runtime libraries. The ROM is separate.
 
 1. Extract [Duck-Dodgers-PC.zip](https://github.com/PercAngle312/Duck-recomp/raw/refs/heads/main/Duck-Dodgers-PC.zip) to a writable folder. Keep the files together.
@@ -34,11 +36,10 @@ Bring your own **USA multilingual** cartridge dump in big-endian `.z64` format (
 
 ## Mods
 
-Open **Mods** beside Settings. Pick the effects you want, then press Play. Both effects start off.
+Open **Mods** beside Settings. Enable **4K textures** or select a texture pack, then press Play. Hold **F8** to compare the built-in filter with the original textures.
 
 | Option | What changes |
 | --- | --- |
-| **Ray tracing** | Adds contact shadows by tracing rays against visible scene depth. Off-screen objects cannot cast these shadows. |
 | **4K textures** | Upscales original textures as you play, up to 4096 pixels on the long edge. For 2160p rendering, also select **9×** internal resolution. |
 | **Texture packs** | Drop an RT64 `.rtz`, `.zip` or folder with `rt64.json` at its root into `Mods`. Select **Refresh** and check the pack. |
 
@@ -49,6 +50,7 @@ Open **Mods** beside Settings. Pick the effects you want, then press Play. Both 
 | <kbd>F5</kbd> | Open graphics settings |
 | <kbd>F6</kbd> | Show or hide the button guide |
 | <kbd>F7</kbd> | Cycle Xbox, PS5 and keyboard layouts |
+| <kbd>F8</kbd> | Hold to bypass the 4K filter |
 | <kbd>F11</kbd> | Toggle fullscreen |
 
 The guide starts hidden. **View controls** in the launcher shows the full layout before you play.
@@ -60,14 +62,14 @@ Windows x64 with VirtualAlloc2 support, Vulkan graphics drivers, .NET Framework 
 
 **ZIP SHA-256**
 
-`47c550d8af076dbc896b7d928b06824b0823e0f32c476ea85451ba67d6d5b7a4`
+`4ce077bbafa449ccb60b22076330af92e1be8b5a6a0f9b3e4032b86d6000892a`
 
 </details>
 
 <details>
 <summary><strong>Source, build status and integration</strong></summary>
 
-The public source predates the Windows download. It covers memory mapping, graphics settings, controller input, saves and ROM discovery. Rebuilding the complete game requires additional translated source. Full campaign verification is still pending.
+The [launcher source and tests](launcher/README.md) and [renderer patches](mods/README.md) accompany the current download. The rest of the public source predates this build. It covers memory mapping, graphics settings, controller input, saves and ROM discovery. Rebuilding the complete game requires additional translated source. Full campaign verification is still pending.
 
 [Runtime](port/runtime) · [Regression tests](port/tests) · [Windows CI results](https://github.com/PercAngle312/Duck-recomp/actions/runs/40166192168) · [Project metadata](.recomp.json) · [Launcher setup](launcher/setup.json)
 
